@@ -247,7 +247,7 @@ func (p *PubSub) handleSendingMessages(ctx context.Context, s network.Stream, ou
 	select {
 	case rpc := <-firstMessage:
 		if proto.Size(&rpc.RPC) > 0 {
-			for i, r := range splitHelloSubscriptions(rpc) {
+			for i, r := range splitHelloSubscriptions(rpc, p.maxOutboundSubscriptionsPerRPC) {
 				if i > 0 && ctx.Err() != nil {
 					s.Reset()
 					return
@@ -313,17 +313,15 @@ func rpcWithControl(msgs []*pb.Message,
 	}
 }
 
-// Peers ignore the subscriptions of an RPC that carries too many; 200 is the lowest per-RPC limit of known Ethereum clients.
-const maxHelloSubscriptions = 200
-
-func splitHelloSubscriptions(hello *RPC) []*RPC {
+// splitHelloSubscriptions splits hello into RPCs of at most limit subscriptions; 0 means no limit.
+func splitHelloSubscriptions(hello *RPC, limit int) []*RPC {
 	subs := hello.Subscriptions
-	if len(subs) <= maxHelloSubscriptions {
+	if limit == 0 || len(subs) <= limit {
 		return []*RPC{hello}
 	}
-	hello.Subscriptions = subs[:maxHelloSubscriptions:maxHelloSubscriptions]
+	hello.Subscriptions = subs[:limit:limit]
 	rpcs := []*RPC{hello}
-	for chunk := range slices.Chunk(subs[maxHelloSubscriptions:], maxHelloSubscriptions) {
+	for chunk := range slices.Chunk(subs[limit:], limit) {
 		rpcs = append(rpcs, rpcWithSubs(chunk...))
 	}
 	return rpcs
